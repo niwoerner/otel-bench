@@ -1,0 +1,17 @@
+{
+  "name": "otel-bench",
+  "private": true,
+  "engines": {
+    "node": "24.x"
+  },
+  "scripts": {
+    "bench": "node bench.mjs",
+    "verify": "node bench.mjs verify"
+  },
+  "dependencies": {
+    "@opentelemetry/api": "1.9.1",
+    "@opentelemetry/instrumentation": "0.223.3",
+    "@opentelemetry/instrumentation-http": "0.223.3",
+    "@opentelemetry/sdk-trace-node": "2.12.2"
+  }
+}
