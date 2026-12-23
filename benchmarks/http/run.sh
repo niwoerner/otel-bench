@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # HTTP workload runner. Drives a runtime adapter's servers with oha and summarizes oha's JSON with jq.
-#   run.sh <runtime>          alternate the adapter's variants for 3 rounds, print medians
+#   run.sh <runtime> [-n N]   alternate the adapter's variants for N rounds (default 3), print medians
 #   run.sh <runtime> verify   20,000 requests per instrumented variant, require one server span each
 # Raw oha JSON, server logs and span stats stay in results/http/<runtime>/<timestamp>-<mode>/.
 set -euo pipefail
@@ -8,18 +8,32 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 runtime=${1:-}
-mode=${2:-bench}
+mode=bench
 port=${PORT:-3000}
 url=http://127.0.0.1:$port/
-rounds=3 connections=100 warmup=5s duration=10s verify_requests=20000
+rounds= connections=100 warmup=5s duration=10s verify_requests=20000
 
 die() { echo "error: $*" >&2; exit 1; }
 
+shift $(($# > 0))
+while (($#)); do
+  case $1 in
+    -n)
+      [[ ${2:-} =~ ^[1-9][0-9]*$ ]] || die "-n needs a whole number of rounds, 1 or more"
+      rounds=$2
+      shift 2
+      ;;
+    *) mode=$1; shift ;;
+  esac
+done
+
 adapter=$here/$runtime/run
 if [[ -z $runtime || ! -x $adapter ]]; then
-  die "usage: $0 <runtime> [bench|verify]; runtimes: $(cd "$here" && ls -d */ | tr -d / | tr '\n' ' ')"
+  die "usage: $0 <runtime> [bench|verify] [-n N]; runtimes: $(cd "$here" && ls -d */ | tr -d / | tr '\n' ' ')"
 fi
 [[ $mode == bench || $mode == verify ]] || die "unknown mode '$mode'; use bench or verify"
+[[ $mode == bench || -z $rounds ]] || die "-n only applies to the benchmark, not verify"
+rounds=${rounds:-3}
 for tool in oha jq; do command -v "$tool" >/dev/null || die "$tool not found on PATH"; done
 
 variants=$("$adapter" variants)
@@ -117,7 +131,7 @@ for variant in $variants; do
   for ((round = 1; round <= rounds; round++)); do
     jq -c --arg variant "$variant" "$stats"' | .variant = $variant' "$out/round$round-$variant.json"
   done
-done | jq -s 'def median: sort | .[length / 2 | floor];
+done | jq -s 'def median: sort | (.[(length - 1) / 2 | floor] + .[length / 2 | floor]) / 2;
   group_by(.variant) | map({
     variant: .[0].variant,
     rps: (map(.rps) | median), p50: (map(.p50) | median), p99: (map(.p99) | median),
