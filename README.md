@@ -1,31 +1,76 @@
 # otel-bench
 
-How much does OpenTelemetry tracing cost a server? Each benchmark here is a **workload**, such as HTTP, driven against one or more **runtimes**. Today there is one workload, `http`, and one runtime, `node`. The same Node 24 `node:http` Hello World server ([server.js](benchmarks/http/node/server.js)) runs twice: once plain (`baseline`) and once with [otel.js](benchmarks/http/node/otel.js) preloaded (`otel`).
+**What does OpenTelemetry tracing cost a server?** On a Node.js Hello World server, tracing every request **cuts throughput by 55%**, from about 51,000 to 23,000 requests per second.
 
-`otel.js` registers `@opentelemetry/instrumentation-http` with an `AlwaysOnSampler`, so every request is sampled. It exports nothing over the network. Its only span processor counts ended server spans in memory, so the cost covers creating, recording, and ending spans, but not serializing or sending them.
+## Results
 
-## Setup
+| | without tracing | with tracing | difference |
+|---|---:|---:|---:|
+| Requests per second (higher is better) | 51,411 | 22,998 | **55% fewer** |
+| Median latency, p50 (lower is better) | 1.92 ms | 4.18 ms | 2.2× as long |
+| Slowest 1% start at, p99 (lower is better) | 3.31 ms | 6.22 ms | 1.9× as long |
+| Failed requests | 0 | 0 | |
 
-You need Bash, [oha](https://github.com/hatoo/oha) and [jq](https://jqlang.org) on `PATH` for any runtime. The Node runtime also needs Node 24 and its own dependencies:
+Each figure is the median of three runs; failed requests are the total. The runs agreed well: 50,592 to 55,357 req/s without tracing and 22,476 to 23,166 req/s with it.
+
+**Read 55% as a worst case.** A Hello World handler does almost no work, so tracing is a large share of each request. The extra time per request, **about 24 µs** (19.5 µs without tracing, 43.5 µs with it), carries over better to real handlers because it stays roughly fixed as they get heavier.
+
+Measured on 2026-12-20 on an Amp orb (4 vCPU, Linux x64) with Node 24.24.0, oha 1.17.0, `@opentelemetry/sdk-trace-node` 2.12.2 and `@opentelemetry/instrumentation-http` 0.223.3. For experiments that try to lower this cost, see [OPTIMIZATIONS.md](OPTIMIZATIONS.md).
+
+## Run it yourself
+
+You need Bash, [oha](https://github.com/hatoo/oha), [jq](https://jqlang.org) and Node 24. Install the server's dependencies once:
 
 ```sh
 npm ci --prefix benchmarks/http/node
 ```
 
-## Run it
+Then:
 
 ```sh
-./bench http node verify   # one server span per request, or npm run verify
-./bench http node          # the benchmark, about 95 seconds, or npm run bench
+./bench http node verify   # check that each request records one span (or: npm run verify)
+./bench http node          # run the benchmark, 3 rounds, about 95 seconds (or: npm run bench)
+./bench http node -n 10    # run 10 rounds, about 5 minutes (or: npm run bench -- -n 10)
 ```
 
-`./bench <workload> <runtime> [mode]` hands off to `benchmarks/<workload>/run.sh`. For `http`, the benchmark alternates the runtime's variants (`baseline`, `otel`) for three rounds. Each run starts a fresh server, sends 5 seconds of warm-up load (discarded), then measures 10 seconds of load with 100 connections. On Linux, `taskset` pins the server to CPU 0 and oha to CPUs 1 to 3 so they don't compete for a core. `PORT` (default 3000) sets the port.
+**To check that a result reproduces, raise `-n`.** Each round measures the server without and then with tracing, and takes about 30 seconds. The summary reports the median of all rounds. `-n` applies to the benchmark only, not to `verify`.
 
-`verify` sends exactly 20,000 requests to each instrumented variant and fails unless it got 20,000 `200` responses, no errors, and 20,000 recorded server spans.
+The server uses port 3000. Set `PORT` to change it.
 
-Every run keeps its raw oha JSON reports, including warm-ups, plus server logs, span counts and `summary.json` in `results/http/<runtime>/<UTC time>-<mode>/`. That directory is git-ignored. Both modes exit non-zero on a failure: a missing tool or dependency, a server that doesn't start (such as when the port is taken), a failed span check, or any request errors in the benchmark. On exit or Ctrl-C the runner stops the server it started.
+## Read the output
 
-## Layout
+The benchmark prints one line per run, then a summary table and the throughput reduction.
+
+| column | meaning |
+|---|---|
+| req/s | How many requests the server handles per second when fully loaded. |
+| p50, p99 | Half of the requests finish within p50, and 99% within p99. They are measured under full load, so they mostly reflect waiting in line behind 100 concurrent connections. Compare them with each other; a single request on an idle server is faster. |
+| errors | Non-`200` responses and connection errors, added up over all rounds. It must be 0, or the numbers can't be compared. |
+| throughput reduction | `1 - otel req/s / baseline req/s` |
+
+In the output, `baseline` is the server without tracing and `otel` is the server with it.
+
+If the runs of one variant differ by more than a few percent, the machine is busy with something else. Rerun before comparing.
+
+**The benchmark measures throughput, not CPU time.** The extra time per request is `1/otel req/s - 1/baseline req/s`, which assumes the server's CPU is the bottleneck. The CPU figures in [OPTIMIZATIONS.md](OPTIMIZATIONS.md) come from a separate harness that is not in this repo.
+
+## How it works
+
+The same `node:http` server ([server.js](benchmarks/http/node/server.js)) runs twice: once plain (`baseline`) and once with [otel.js](benchmarks/http/node/otel.js) preloaded (`otel`).
+
+`otel.js` traces every request (`AlwaysOnSampler` with `@opentelemetry/instrumentation-http`) and only counts the finished spans in memory. The cost therefore covers creating, recording and ending spans, **but not serializing or sending them**.
+
+Each run starts a fresh server, warms it up for 5 seconds (discarded), then measures 10 seconds of load with 100 connections. On Linux, `taskset` pins the server to CPU 0 and oha to CPUs 1 to 3 so they don't compete for a core.
+
+`verify` sends exactly 20,000 requests to the traced server and fails unless it gets 20,000 `200` responses, no errors and 20,000 recorded server spans.
+
+Every run saves its raw oha reports (warm-ups included), server logs and span counts to `results/http/<runtime>/<UTC time>-<mode>/`, plus `summary.json` for benchmarks. Git ignores that directory. Both commands exit non-zero on failure, such as a missing tool, a taken port, a failed span check or any failed request. On exit or Ctrl-C, the runner stops the server it started.
+
+The packages are pinned to the SDK 2.x line because the newest `instrumentation-http` (0.303.x) requires `@opentelemetry/api` 1.10, which the newest published `@opentelemetry/sdk-trace-node` (2.12.x) does not accept.
+
+## Repository layout
+
+A **workload** is a kind of benchmark, such as HTTP. A **runtime** is what it runs against, such as Node. Today there is one of each, and the command is `./bench <workload> <runtime>`.
 
 ```text
 bench                     entry point: ./bench <workload> <runtime> [mode]
@@ -56,27 +101,3 @@ The runner applies CPU pinning to the adapter's process, so `run` should `exec` 
 **Another runtime** for the same HTTP workload, such as Go or Python, gets a directory `benchmarks/http/<runtime>/` with its own server, instrumentation, dependencies and a `run` that follows the contract above. `./bench http <runtime>` then drives it with the same oha load and summary, so its numbers compare directly with Node's.
 
 **Another workload** gets its own `benchmarks/<workload>/run.sh`, which `./bench <workload> ...` calls with the remaining arguments. It decides how load is produced. A self-driven workload, where the program generates its own work (for example, creating spans in a loop without a network), would not use oha at all. Its runner would start each variant, collect what the variant reports, and summarize it the same way. Add a workload only together with a real benchmark for it.
-
-## Read the results
-
-The runner prints each run, then the median of the three runs per variant:
-
-- **req/s** is throughput at saturation. With 100 connections, the single-threaded server is CPU bound, so this tracks how much work each request costs.
-- **p50 and p99** are latencies under that saturating load. They mostly reflect queueing behind 100 concurrent connections, so read them as relative, not as the latency of a lone request.
-- **errors** counts non-`200` responses and connection errors across all three runs. It must be 0; otherwise the numbers are not comparable.
-- **throughput reduction** is `1 - otel req/s / baseline req/s`.
-
-The Hello World handler does almost no work, so instrumentation is a large share of each request. Treat the reduction as an upper bound. A more portable figure is the extra time per request at saturation, `1/otel req/s - 1/baseline req/s`, which stays roughly fixed as handlers get heavier. **This benchmark measures throughput, not CPU time.** Extra time per request is inferred from throughput, on the assumption that the pinned server is CPU bound. The CPU figures in [OPTIMIZATIONS.md](OPTIMIZATIONS.md) were measured separately from the server's `/proc` CPU counters with a harness that is not part of this repo. If the three runs of a variant differ by more than a few percent, the machine is noisy; rerun before comparing.
-
-## First result
-
-An Amp orb (4 vCPU, Linux x64) on 2026-12-20, with Node 24.24.0, oha 1.17.0, `@opentelemetry/sdk-trace-node` 2.12.2, and `@opentelemetry/instrumentation-http` 0.223.3:
-
-| variant | median req/s | median p50 (ms) | median p99 (ms) | errors (all runs) |
-|---|---:|---:|---:|---:|
-| baseline | 51411 | 1.92 | 3.31 | 0 |
-| otel | 22998 | 4.18 | 6.22 | 0 |
-
-**Throughput reduction: 55.3%.** That is about 24 µs of extra time per request at saturation (43.5 µs instead of 19.5 µs), inferred from throughput. The runs were consistent: baseline 50,592 to 55,357 req/s, otel 22,476 to 23,166 req/s. `verify` recorded 20,000 server spans for 20,000 requests.
-
-The packages are pinned to the SDK 2.x line because the newest `instrumentation-http` (0.303.x) requires `@opentelemetry/api` 1.10, which the newest published `@opentelemetry/sdk-trace-node` (2.12.x) does not accept.
