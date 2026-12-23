@@ -6,7 +6,7 @@ This page covers what each change saves and what it costs to maintain, and which
 
 ## Two separate harnesses
 
-`npm run bench` ([bench.mjs](bench.mjs)) is the repo's benchmark. It compares `baseline` and `otel` with the stock packages from `package.json` and reports req/s, p50/p99, errors and throughput reduction. It launches the external `oha` binary, so oha must be on `PATH`. It does not measure CPU and does not use the patch.
+`./bench http node` (or `npm run bench`, see the [README](README.md)) is the repo's benchmark. It compares `baseline` and `otel` with the stock packages from [benchmarks/http/node/package.json](benchmarks/http/node/package.json) and reports req/s, p50/p99, errors and throughput reduction. Its runner, [benchmarks/http/run.sh](benchmarks/http/run.sh), launches the external `oha` binary, so oha must be on `PATH`. It does not measure CPU and does not use the patch.
 
 The CPU numbers below come from a separate scratch harness that is not in this repo. It uses the same server, the same oha settings (100 connections, 5 s warm-up) and the same pinning (server on CPU 0, oha on CPUs 1–3). Each round starts a fresh server per variant and alternates variants. It measures 10 s at saturation and 10 s at a fixed 10k req/s, and reads server CPU (user + system, all threads) from `/proc/<pid>/stat` without profiling. "Added CPU" is variant minus baseline in the same round. The reduction is `1 - (v3 - baseline) / (stock - baseline)`, computed per round.
 

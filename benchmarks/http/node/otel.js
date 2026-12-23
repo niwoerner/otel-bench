@@ -1,5 +1,7 @@
 // Preloaded with `node --require ./otel.js server.js`.
 // Samples every span and exports nothing: a local processor only counts ended server spans.
+// On SIGTERM it writes the count to $BENCH_STATS (see the adapter contract in the README).
+const fs = require('node:fs');
 const { SpanKind } = require('@opentelemetry/api');
 const { NodeTracerProvider, AlwaysOnSampler } = require('@opentelemetry/sdk-trace-node');
 const { registerInstrumentations } = require('@opentelemetry/instrumentation');
@@ -27,6 +29,6 @@ new NodeTracerProvider({
 registerInstrumentations({ instrumentations: [new HttpInstrumentation()] });
 
 process.on('SIGTERM', () => {
-  process.stderr.write(JSON.stringify({ serverSpans, sample }) + '\n');
+  if (process.env.BENCH_STATS) fs.writeFileSync(process.env.BENCH_STATS, JSON.stringify({ serverSpans, sample }) + '\n');
   process.exit(0);
 });
