@@ -1,0 +1,8 @@
+{
+  "name": "otel-bench",
+  "private": true,
+  "scripts": {
+    "bench": "./bench http node",
+    "verify": "./bench http node verify"
+  }
+}

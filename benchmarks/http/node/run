@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Node.js adapter for the HTTP workload. The contract is described in the README ("Adapter contract").
+#   run variants         list the variants, one per line, baseline first
+#   run serve <variant>  serve Hello World on $PORT in the foreground, print "ready" once listening
+set -euo pipefail
+cd "$(dirname "$0")"
+
+case "${1:-}" in
+  variants)
+    printf '%s\n' baseline otel
+    ;;
+  serve)
+    [[ -d node_modules ]] || { echo "dependencies missing: run 'npm ci' in $PWD" >&2; exit 1; }
+    case "${2:-}" in
+      baseline) exec node server.js ;;
+      otel) exec node --require ./otel.js server.js ;;
+      *) echo "unknown variant '${2:-}'; variants: baseline, otel" >&2; exit 2 ;;
+    esac
+    ;;
+  *)
+    echo "usage: $0 variants | $0 serve <variant>" >&2
+    exit 2
+    ;;
+esac

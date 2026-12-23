@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# ./bench <workload> <runtime> [mode]   for example: ./bench http node, ./bench http node verify
+# Dispatches to benchmarks/<workload>/run.sh, which owns how that workload is driven.
+set -euo pipefail
+root=$(cd "$(dirname "$0")" && pwd)
+runner=$root/benchmarks/${1:-}/run.sh
+if [[ -z ${1:-} || ! -x $runner ]]; then
+  echo "usage: $0 <workload> <runtime> [mode]; workloads: $(cd "$root/benchmarks" && ls -d */ | tr -d / | tr '\n' ' ')" >&2
+  exit 2
+fi
+shift
+exec "$runner" "$@"
