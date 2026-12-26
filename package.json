@@ -2,7 +2,7 @@
   "name": "otel-bench",
   "private": true,
   "scripts": {
-    "bench": "./bench http node",
-    "verify": "./bench http node verify"
+    "bench": "docker build -q -t otel-bench . && mkdir -p results && docker run --rm --init --network none --user \"$(id -u):$(id -g)\" -v \"$PWD/results:/bench/results\" otel-bench http node",
+    "verify": "npm run bench -- verify"
   }
 }

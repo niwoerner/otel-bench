@@ -2,12 +2,15 @@
   "name": "otel-bench-http-node",
   "private": true,
   "engines": {
-    "node": "24.x"
+    "node": "26.x"
   },
   "dependencies": {
-    "@opentelemetry/api": "1.9.1",
-    "@opentelemetry/instrumentation": "0.223.3",
-    "@opentelemetry/instrumentation-http": "0.223.3",
-    "@opentelemetry/sdk-trace-node": "2.12.2"
+    "@opentelemetry/api": "1.10.0",
+    "@opentelemetry/context-async-hooks": "3.2.0",
+    "@opentelemetry/core": "3.2.0",
+    "@opentelemetry/exporter-trace-otlp-proto": "0.303.0",
+    "@opentelemetry/instrumentation": "0.303.0",
+    "@opentelemetry/instrumentation-http": "0.303.0",
+    "@opentelemetry/sdk-trace": "3.2.0"
   }
 }
