@@ -6,9 +6,9 @@ This page covers what each change saves and what it costs to maintain, and which
 
 ## Two separate harnesses
 
-`./bench http node` (or `npm run bench`, see the [README](README.md)) is the repo's benchmark. It compares `baseline` and `otel` with the stock packages from [benchmarks/http/node/package.json](benchmarks/http/node/package.json) and reports req/s, p50/p99, errors and throughput reduction. Its runner, [benchmarks/http/run.sh](benchmarks/http/run.sh), launches the external `oha` binary, so oha must be on `PATH`. It does not measure CPU and does not use the patch.
+`./bench http node` (or `npm run bench`, see the [README](README.md)) is the repo's benchmark. It compares `baseline` and `otel` with the stock packages from [benchmarks/http/node/package.json](benchmarks/http/node/package.json) and reports req/s, p50/p99, errors and throughput reduction. Its runner, [benchmarks/http/run.sh](benchmarks/http/run.sh), exports spans to an OpenTelemetry Collector and runs in the repo's Docker image. It does not measure CPU and does not use the patch.
 
-The CPU numbers below come from a separate scratch harness that is not in this repo. It uses the same server, the same oha settings (100 connections, 5 s warm-up) and the same pinning (server on CPU 0, oha on CPUs 1–3). Each round starts a fresh server per variant and alternates variants. It measures 10 s at saturation and 10 s at a fixed 10k req/s, and reads server CPU (user + system, all threads) from `/proc/<pid>/stat` without profiling. "Added CPU" is variant minus baseline in the same round. The reduction is `1 - (v3 - baseline) / (stock - baseline)`, computed per round.
+The CPU numbers below come from a separate scratch harness that is not in this repo. It uses the same server and oha settings (100 connections, 5 s warm-up), pins the server to CPU 0 and oha to CPUs 1–3, and does not export spans. Each round starts a fresh server per variant and alternates variants. It measures 10 s at saturation and 10 s at a fixed 10k req/s, and reads server CPU (user + system, all threads) from `/proc/<pid>/stat` without profiling. "Added CPU" is variant minus baseline in the same round. The reduction is `1 - (v3 - baseline) / (stock - baseline)`, computed per round.
 
 ## v3 against stock
 
@@ -73,4 +73,4 @@ The URL fast path, the clock origin, the redaction list and the hook check are s
   - Only inbound `node:http` server spans were benchmarked. HTTPS, client spans, hooks and header capture went through tests and probes, not load.
   - Everything ran on one 4 vCPU orb VM with Node 24 and a Hello World handler, without export.
   - Five rounds give wide intervals (up to ±15 points at 10k/s).
-  - The patch targets `v2.12.2` / `experimental/v0.223.3` and would need rebasing and rechecking for every release.
+  - The patch targets `v2.12.2` / `experimental/v0.223.3` and would need rebasing and rechecking for every release. The repo's benchmark now runs SDK 3.2.0 / 0.303.0, where the patch has not been applied or measured.
